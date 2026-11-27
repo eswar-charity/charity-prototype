@@ -202,3 +202,15 @@
   .lightbox__nav--prev { left: var(--space-2); }
   .lightbox__nav--next { right: var(--space-2); }
 }
+
+/* attachments: photos from storage and videos from Mux */
+.attach { display: flex; align-items: center; gap: var(--space-3, 12px); width: 100%; padding: 8px; border: 1px solid var(--border-subtle, #d6e0ea); border-radius: var(--radius-md); }
+.attach img, .attach video { width: 64px; height: 64px; max-height: none; object-fit: cover; border-radius: var(--radius-sm, 6px); background: #000; }
+.attach__meta { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 14px; color: var(--text-muted, #546a7b); }
+.attach__meta strong { color: var(--text, #071726); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach progress { width: 100%; height: 6px; accent-color: var(--brand-primary, #007db5); }
+.attach .icon-btn { position: static; background: none; color: inherit; }
+.attach .ch-field__hint { flex-basis: 100%; }
+.room__video { width: min(480px, 100%); margin-top: 8px; border-radius: var(--radius-md); overflow: hidden; background: #000; }
+.room__video-wait { margin: 8px 0 0; font-size: 14px; color: var(--text-muted, #546a7b); }
+.room__video-wait--bad { color: var(--danger, #b3261e); }

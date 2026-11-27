@@ -2,16 +2,24 @@
 import { useState } from 'react'
 import { Modal, Field, fieldProps, useToast } from '../../ui/kit.jsx'
 import { useAct } from '../../domain/store.jsx'
+import { isRemoteId } from '../../lib/conversations/client.js'
+import { useConversationActions } from '../../lib/conversations/actions.js'
 
 /** Report a post, reply or chat message. The engine files it in the admin moderation queue. */
-export function ReportDialog({ target, onClose }) {
+export function ReportDialog({ target, onClose, onReported }) {
   const act = useAct()
+  const remoteActions = useConversationActions(target.eventKey, onReported)
   const toast = useToast()
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
+    if (isRemoteId(target.id)) { // content stored in Supabase: the report is stored there, the review queue entry is made here
+      if (!reason.trim()) { setErr('Tell us what is wrong.'); return }
+      if (await remoteActions.report(target.kind, target.id, reason)) { toast('Thanks. The Charity Hub team will take a look.', 'ok'); onClose() }
+      return
+    }
     const r = act('flagContent', { kind: target.kind, id: target.id, eventKey: target.eventKey, reason })
     if (!r.ok) { setErr(r.error.message); return }
     toast('Thanks. The Charity Hub team will take a look.', 'ok')

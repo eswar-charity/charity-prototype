@@ -1,18 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Empty, PageHeader, StatusBadge, fmtDateTime, plural, useRun } from '../../ui/kit.jsx'
 import { useDomain } from '../../domain/store.jsx'
 import { authorName } from '../../domain/selectors.js'
+import { isRemoteId, remote, remoteEnabled } from '../../lib/conversations/client.js'
+import { useConversationActions } from '../../lib/conversations/actions.js'
 import { FilterBar, OPEN_REVIEW, ResultCount, SelectField, parseContentRef } from './common.jsx'
 
 const KIND_LABEL = { post: 'Post', reply: 'Reply', chat: 'Chat message' }
 
 /** Find the reported content in the domain state, with its author name. */
-function lookup(s, ref) {
+function lookup(s, ref, remoteItems = {}) {
   const { kind, id, eventKey } = parseContentRef(ref)
   let item = null
   let author = ''
-  if (kind === 'post') {
+  if (isRemoteId(id)) { // stored in Supabase: fetched by the screen below
+    const r = remoteItems[id]
+    if (r) { item = { text: r.text, mediaUrl: r.imageUrl || (r.video ? 'video' : ''), createdAt: r.createdAt, hidden: r.hidden, removed: r.removed }; author = r.authorName }
+  } else if (kind === 'post') {
     item = s.posts.find((p) => p.id === id)
     if (item) author = item.authorName ?? (item.authorId?.startsWith('np:') ? s.nonprofits[item.authorId.slice(3)]?.name : authorName(s, item.authorId)) ?? 'Someone'
   } else if (kind === 'reply') {
@@ -29,6 +34,8 @@ export default function Moderation() {
   const s = useDomain()
   const run = useRun()
   const [show, setShow] = useState('open')
+  const [remoteItems, setRemoteItems] = useState({})
+  const [tick, setTick] = useState(0)
 
   // One card per piece of content; every report on it is listed as a reason.
   const groups = []
@@ -40,8 +47,22 @@ export default function Moderation() {
   groups.forEach((g) => { g.open = g.reports.some((r) => OPEN_REVIEW.includes(r.status)); g.newest = Math.max(...g.reports.map((r) => new Date(r.createdAt).getTime())) })
   const shown = groups.filter((g) => show === 'all' || g.open).sort((a, b) => Number(b.open) - Number(a.open) || b.newest - a.newest)
 
-  const decide = (g, decision, success) => {
+  // Reported content stored in Supabase is fetched by id (hidden items included, so the admin can still see what was reported)
+  const remoteIds = remoteEnabled() ? groups.map((g) => parseContentRef(g.ref).id).filter(isRemoteId) : []
+  const idsKey = remoteIds.join(',')
+  useEffect(() => {
+    let alive = true
+    remoteIds.forEach((id) => remote.item(id).then((r) => alive && setRemoteItems((m) => ({ ...m, [id]: r.item }))).catch(() => {}))
+    return () => { alive = false }
+  }, [idsKey, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const remoteActions = useConversationActions(null, null)
+
+  const decide = async (g, decision, success) => {
     const { kind, id, eventKey } = parseContentRef(g.ref)
+    if (isRemoteId(id)) {
+      if (await remoteActions.moderate(kind, id, decision, eventKey)) { toast(success, 'ok'); setTick((t) => t + 1) }
+      return
+    }
     run('moderateContent', { kind, id, eventKey, decision }, { success })
   }
 
@@ -59,7 +80,7 @@ export default function Moderation() {
       ) : (
         <ul className="adm-cards">
           {shown.map((g) => {
-            const c = lookup(s, g.ref)
+            const c = lookup(s, g.ref, remoteItems)
             const ev = s.events[c.eventKey]
             const state = c.item?.removed ? 'Removed' : c.item?.hidden ? 'Hidden' : 'Visible'
             const label = KIND_LABEL[c.kind] ?? 'Content'

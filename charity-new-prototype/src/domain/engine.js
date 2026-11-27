@@ -800,6 +800,38 @@ const handlers = {
     ;(s.chat[eventKey] ??= []).push(m)
     return m
   },
+  /**
+   * Remote conversations (Supabase) keep the content, but the rules stay here: this runs the same checks as
+   * createPost / postUpdate / replyToPost / sendChat without storing anything, and says who is speaking and as what.
+   * kind: post | update | reply | chat | like | report
+   */
+  authorizeContent(s, { eventKey, kind }, ctx) {
+    const a = requireAuth(ctx)
+    const ev = getEvent(s, eventKey)
+    const host = isOrganizer(a, ev) || isNpStaffFor(a, ev)
+    if (['post', 'update', 'reply', 'chat'].includes(kind) && ['Blocked', 'Archived'].includes(ev.status)) {
+      fail(ev.status === 'Blocked' ? 'event_blocked' : 'event_archived', kind === 'chat' ? 'Chat is closed for this event.' : 'This event is closed to new posts.', 409)
+    }
+    if (['post', 'update'].includes(kind) && !['Live', 'Completed'].includes(ev.status)) fail('event_not_live', 'The room opens when the event is live.', 409)
+    if (kind === 'update' && !host) fail('forbidden', 'Only the organizer or the nonprofit can do that.', 403)
+    return { id: a.id, name: a.name, host, role: a.role === ROLES.ADMIN ? 'admin' : 'user', phase: phaseFor(ev, ctx.now) }
+  },
+  /** A report on content that lives in Supabase: the review queue entry is created here, the report itself is stored there. */
+  recordRemoteReport(s, { kind, id, eventKey, reason, excerpt = '' }, ctx) {
+    const a = requireAuth(ctx)
+    if (!(reason ?? '').trim()) fail('reason_required', 'Tell us what is wrong.', 422)
+    if (!['post', 'reply', 'chat'].includes(kind)) fail('invalid_kind', 'Unknown content type.', 422)
+    addReview(s, ctx, { type: 'Content report', title: `Report: ${kind} in ${s.events[eventKey]?.title ?? eventKey}`, entityRef: `${kind}:${id}:${eventKey}`, submittedBy: a.name, submittedRole: a.role, priority: 'Medium', summary: reason.trim(), checks: [] })
+    return { flagged: true, excerpt }
+  },
+  /** The admin's decision on remote content: the content itself is changed on the server, the review item is closed here. */
+  closeRemoteReport(s, { kind, id, eventKey, decision }, ctx) {
+    requireRole(ctx, ROLES.ADMIN)
+    if (!['hide', 'remove', 'dismiss'].includes(decision)) fail('invalid_decision', 'Choose hide, remove or dismiss.', 422)
+    closeReviewItem(s, ctx, (r) => r.entityRef === `${kind}:${id}:${eventKey}`, decision === 'dismiss' ? 'Closed' : 'Approved')
+    audit(s, ctx, `${decision === 'dismiss' ? 'Dismissed report on' : decision === 'hide' ? 'Hid' : 'Removed'} ${kind}`, s.events[eventKey]?.title ?? eventKey, 'Moderation')
+    return { closed: true }
+  },
   flagContent(s, { kind, id, eventKey, reason }, ctx) {
     const a = requireAuth(ctx)
     if (!(reason ?? '').trim()) fail('reason_required', 'Tell us what is wrong.', 422)

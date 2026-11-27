@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:conversations-demo": "vite --mode demo",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "data": "python -I scripts/build-data.py"
   },
   "dependencies": {
+    "@mux/mux-player-react": "^3.14.1",
+    "@supabase/supabase-js": "^2.119.2",
     "lucide-react": "^1.23.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.7",
